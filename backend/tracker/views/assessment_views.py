@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from tracker.models import MonthlyAssessment, WeeklyAssessment
 from tracker.serializers import MonthlyAssessmentSerializer, WeeklyAssessmentSerializer
 from tracker.services.analytics_service import (
+    compute_all_weekly_live_stats,
     compute_monthly_live_stats,
     compute_weekly_live_stats,
 )
@@ -19,15 +20,20 @@ class WeeklyAssessmentListView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        assessments = WeeklyAssessment.objects.filter(user=request.user).order_by("week_number")
-        if not assessments.exists():
+        assessments = list(
+            WeeklyAssessment.objects.filter(user=request.user).order_by("week_number")
+        )
+        if not assessments:
             provision_user_workspace(request.user)
-            assessments = WeeklyAssessment.objects.filter(user=request.user).order_by("week_number")
+            assessments = list(
+                WeeklyAssessment.objects.filter(user=request.user).order_by("week_number")
+            )
 
+        stats_by_id = compute_all_weekly_live_stats(request.user, assessments)
         payload = []
         for item in assessments:
             row = WeeklyAssessmentSerializer(item).data
-            row["live_stats"] = compute_weekly_live_stats(request.user, item)
+            row["live_stats"] = stats_by_id[item.id]
             payload.append(row)
         return Response({"weekly_assessments": payload}, status=status.HTTP_200_OK)
 

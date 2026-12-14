@@ -309,22 +309,7 @@ def get_dashboard_metrics(user, ref_date=None):
     }
 
 
-def compute_weekly_live_stats(user, assessment):
-    """Aggregate real completed/incomplete tasks and mistakes for a WeeklyAssessment window."""
-    tasks_in_week = (
-        StudyTask.objects.filter(
-            daily_plan__date__gte=assessment.week_start_date,
-            daily_plan__date__lte=assessment.week_end_date,
-        )
-        .select_related("daily_plan", "subject", "topic")
-        .order_by("daily_plan__date", "order")
-    )
-
-    completions = {
-        c.study_task_id: c
-        for c in TaskCompletion.objects.filter(user=user, study_task__in=tasks_in_week)
-    }
-
+def _build_weekly_stats_from_cache(tasks_in_week, completions, mistakes_in_week, unresolved_summary):
     topics_completed = []
     topics_not_completed = []
     for task in tasks_in_week:
@@ -343,17 +328,6 @@ def compute_weekly_live_stats(user, assessment):
         else:
             topics_not_completed.append(item)
 
-    mistakes_qs = Mistake.objects.filter(
-        user=user,
-        date__gte=assessment.week_start_date,
-        date__lte=assessment.week_end_date,
-    ).select_related("subject")
-
-    unresolved_mistakes = Mistake.objects.filter(
-        user=user,
-        reattempt_status__in=["unresolved", "reattempted"],
-    ).select_related("subject")[:10]
-
     mistakes_summary = [
         {
             "id": m.id,
@@ -363,25 +337,13 @@ def compute_weekly_live_stats(user, assessment):
             "reattempt_status": m.reattempt_status,
             "date": str(m.date),
         }
-        for m in mistakes_qs
-    ]
-
-    unresolved_summary = [
-        {
-            "id": m.id,
-            "subject": m.subject.name,
-            "question_or_topic": m.question_or_topic,
-            "missed_pattern": m.missed_pattern,
-            "reattempt_status": m.reattempt_status,
-        }
-        for m in unresolved_mistakes
+        for m in mistakes_in_week
     ]
 
     total = len(tasks_in_week)
     done = len(topics_completed)
     completion_pct = round((done / total) * 100, 1) if total else 0.0
 
-    # Recommend next week's focus from incomplete + struggled + mistakes
     recommended_items = [t["title"] for t in topics_not_completed[:3]]
     struggled = [t["title"] for t in topics_completed if t["confidence_level"] == "struggled"]
     if struggled:
@@ -397,6 +359,92 @@ def compute_weekly_live_stats(user, assessment):
         "unresolved_mistakes": unresolved_summary,
         "recommended_focus": "; ".join(recommended_items) if recommended_items else "Continue next week's scheduled syllabus and complete due revisions.",
     }
+
+
+def compute_all_weekly_live_stats(user, assessments):
+    """Batch-compute live stats for all WeeklyAssessments in 4 total DB queries."""
+    all_tasks = list(
+        StudyTask.objects.select_related("daily_plan", "subject", "topic").order_by(
+            "daily_plan__date", "order"
+        )
+    )
+    completions = {
+        c.study_task_id: c for c in TaskCompletion.objects.filter(user=user)
+    }
+    all_mistakes = list(Mistake.objects.filter(user=user).select_related("subject"))
+    unresolved_summary = [
+        {
+            "id": m.id,
+            "subject": m.subject.name,
+            "question_or_topic": m.question_or_topic,
+            "missed_pattern": m.missed_pattern,
+            "reattempt_status": m.reattempt_status,
+        }
+        for m in all_mistakes
+        if m.reattempt_status in ("unresolved", "reattempted")
+    ][:10]
+
+    stats_by_id = {}
+    for assessment in assessments:
+        w_tasks = [
+            t
+            for t in all_tasks
+            if assessment.week_start_date <= t.daily_plan.date <= assessment.week_end_date
+        ]
+        w_mistakes = [
+            m
+            for m in all_mistakes
+            if assessment.week_start_date <= m.date <= assessment.week_end_date
+        ]
+        stats_by_id[assessment.id] = _build_weekly_stats_from_cache(
+            w_tasks, completions, w_mistakes, unresolved_summary
+        )
+    return stats_by_id
+
+
+def compute_weekly_live_stats(user, assessment):
+    """Aggregate real completed/incomplete tasks and mistakes for a WeeklyAssessment window."""
+    tasks_in_week = list(
+        StudyTask.objects.filter(
+            daily_plan__date__gte=assessment.week_start_date,
+            daily_plan__date__lte=assessment.week_end_date,
+        )
+        .select_related("daily_plan", "subject", "topic")
+        .order_by("daily_plan__date", "order")
+    )
+
+    completions = {
+        c.study_task_id: c
+        for c in TaskCompletion.objects.filter(user=user, study_task__in=tasks_in_week)
+    }
+
+    mistakes_qs = list(
+        Mistake.objects.filter(
+            user=user,
+            date__gte=assessment.week_start_date,
+            date__lte=assessment.week_end_date,
+        ).select_related("subject")
+    )
+
+    unresolved_mistakes = Mistake.objects.filter(
+        user=user,
+        reattempt_status__in=["unresolved", "reattempted"],
+    ).select_related("subject")[:10]
+
+    unresolved_summary = [
+        {
+            "id": m.id,
+            "subject": m.subject.name,
+            "question_or_topic": m.question_or_topic,
+            "missed_pattern": m.missed_pattern,
+            "reattempt_status": m.reattempt_status,
+        }
+        for m in unresolved_mistakes
+    ]
+
+    return _build_weekly_stats_from_cache(
+        tasks_in_week, completions, mistakes_qs, unresolved_summary
+    )
 
 
 def compute_monthly_live_stats(user, assessment):
