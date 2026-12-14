@@ -93,6 +93,14 @@ cd backend
 pytest
 ```
 
+## 4. Free Cloud Deployment (Render Blueprint)
+
+This repository includes `render.yaml` and `build.sh` to deploy both the React frontend and Django backend together on Render's free tier with managed PostgreSQL:
+
+1. Push your repo to GitHub.
+2. Sign in to [Render](https://render.com) with GitHub -> **New +** -> **Blueprint**.
+3. Select `job-preparation-tracker` — Render reads `render.yaml`, builds the React SPA (`npm run build`), installs Python deps, runs migrations & `seed_data`, and launches `gunicorn`.
+
 ## Key Features Implemented
 
 - **JWT Auth & Profile:** Register, login, token refresh, Light/Dark mode preference persisted in PostgreSQL.
