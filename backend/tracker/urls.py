@@ -10,7 +10,13 @@ from tracker.views.assessment_views import (
     WeeklyAssessmentDetailView,
     WeeklyAssessmentListView,
 )
-from tracker.views.auth_views import LoginView, ProfileView, RegisterView
+from tracker.views.auth_views import (
+    ChangePasswordView,
+    DeleteAccountView,
+    LoginView,
+    ProfileView,
+    RegisterView,
+)
 from tracker.views.calendar_views import (
     CalendarDayDetailView,
     CalendarMonthView,
@@ -40,6 +46,8 @@ urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("auth/me/", ProfileView.as_view(), name="auth-profile"),
+    path("auth/change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
+    path("auth/delete-account/", DeleteAccountView.as_view(), name="auth-delete-account"),
 
     # Calendar & Daily Tasks
     path("calendar/", CalendarMonthView.as_view(), name="calendar-month"),

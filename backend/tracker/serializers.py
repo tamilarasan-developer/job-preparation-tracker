@@ -38,8 +38,18 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "prep_start_date",
             "prep_end_date",
             "theme_preference",
+            "is_staff",
+            "is_superuser",
         ]
-        read_only_fields = ["id", "username", "email", "prep_start_date", "prep_end_date"]
+        read_only_fields = [
+            "id",
+            "username",
+            "email",
+            "prep_start_date",
+            "prep_end_date",
+            "is_staff",
+            "is_superuser",
+        ]
 
 
 class RegisterSerializer(serializers.ModelSerializer):

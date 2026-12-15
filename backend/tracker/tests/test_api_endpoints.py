@@ -151,3 +151,50 @@ class ApiEndpointsTests(APITestCase):
         self.assertEqual(ok_reset.status_code, status.HTTP_200_OK)
         self.assertEqual(PersonalNote.objects.count(), 0)
         self.assertFalse(ProjectTask.objects.get(order=1).is_completed)
+
+    def test_change_password_and_delete_account(self):
+        bad_pw = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": "WrongPassword!",
+                "new_password": "NewStrongPassword123!",
+                "confirm_password": "NewStrongPassword123!",
+            },
+            format="json",
+        )
+        self.assertEqual(bad_pw.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok_pw = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": "StrongPassword123!",
+                "new_password": "NewStrongPassword123!",
+                "confirm_password": "NewStrongPassword123!",
+            },
+            format="json",
+        )
+        self.assertEqual(ok_pw.status_code, status.HTTP_200_OK)
+
+        login_new = self.client.post(
+            reverse("auth-login"),
+            {"username": "devuser", "password": "NewStrongPassword123!"},
+            format="json",
+        )
+        self.assertEqual(login_new.status_code, status.HTTP_200_OK)
+
+        bad_del = self.client.post(
+            reverse("auth-delete-account"), {"confirmation": "NO"}, format="json"
+        )
+        self.assertEqual(bad_del.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok_del = self.client.post(
+            reverse("auth-delete-account"), {"confirmation": "DELETE"}, format="json"
+        )
+        self.assertEqual(ok_del.status_code, status.HTTP_200_OK)
+
+        login_after = self.client.post(
+            reverse("auth-login"),
+            {"username": "devuser", "password": "NewStrongPassword123!"},
+            format="json",
+        )
+        self.assertEqual(login_after.status_code, status.HTTP_401_UNAUTHORIZED)
