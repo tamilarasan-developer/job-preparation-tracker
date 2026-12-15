@@ -34,6 +34,16 @@ class CalendarMonthView(APIView):
         month_param = request.query_params.get("month")
         subject_slug = request.query_params.get("subject")
         status_filter = request.query_params.get("status")
+        today_param = request.query_params.get("today")
+        today_date = timezone.localdate()
+        if today_param:
+            try:
+                today_date = date.fromisoformat(today_param)
+            except ValueError:
+                return Response(
+                    {"detail": "Invalid today date format. Use YYYY-MM-DD."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         plans_qs = DailyStudyPlan.objects.prefetch_related("tasks__subject", "tasks__topic").order_by("date")
         if month_param and month_param != "all":
@@ -50,6 +60,8 @@ class CalendarMonthView(APIView):
             completed_count = 0
             total_minutes = 0
             completed_minutes = 0
+            is_past = plan.date < today_date
+            is_today = plan.date == today_date
 
             for task in sorted(plan.tasks.all(), key=lambda t: t.order):
                 comp = completions_map.get(task.id)
@@ -65,6 +77,8 @@ class CalendarMonthView(APIView):
                     continue
                 if status_filter == "pending" and is_done:
                     continue
+                if status_filter == "missed" and (is_done or not is_past):
+                    continue
 
                 tasks_data.append(
                     {
@@ -79,11 +93,22 @@ class CalendarMonthView(APIView):
                         "topic_id": task.topic_id,
                         "topic_category": task.topic.category,
                         "is_completed": is_done,
+                        "is_missed": is_past and not is_done,
                         "confidence_level": comp.confidence_level if comp else "understood",
                     }
                 )
 
             all_tasks_count = plan.tasks.count()
+            missed_count = max(all_tasks_count - completed_count, 0) if is_past else 0
+            if all_tasks_count > 0 and completed_count == all_tasks_count:
+                day_status = "completed"
+            elif is_past and missed_count > 0:
+                day_status = "missed"
+            elif completed_count > 0:
+                day_status = "in_progress"
+            else:
+                day_status = "upcoming"
+
             days_payload.append(
                 {
                     "id": plan.id,
@@ -95,6 +120,10 @@ class CalendarMonthView(APIView):
                     "month_label": plan.month_label,
                     "is_sunday": plan.is_sunday,
                     "is_month_end": plan.is_month_end,
+                    "is_past": is_past,
+                    "is_today": is_today,
+                    "day_status": day_status,
+                    "missed_count": missed_count,
                     "completed_count": completed_count,
                     "total_count": all_tasks_count,
                     "completed_minutes": completed_minutes,
@@ -142,15 +171,19 @@ class CalendarDayDetailView(APIView):
             user=request.user, linked_study_date=target_date
         ).values("id", "order", "phase", "title", "is_completed")
 
+        today_date = timezone.localdate()
+        is_past = target_date < today_date
         tasks_payload = []
         completed_minutes = 0
         total_minutes = 0
+        completed_count = 0
 
         for task in tasks_qs:
             comp = completions_map.get(task.id)
             is_done = bool(comp and comp.is_completed)
             total_minutes += task.duration_minutes
             if is_done:
+                completed_count += 1
                 completed_minutes += comp.actual_minutes if comp.actual_minutes > 0 else task.duration_minutes
 
             tasks_payload.append(
@@ -183,6 +216,7 @@ class CalendarDayDetailView(APIView):
                     "practical_task": task.practical_task,
                     "interview_questions": task.interview_questions,
                     "is_completed": is_done,
+                    "is_missed": is_past and not is_done,
                     "completed_at": comp.completed_at.isoformat() if comp and comp.completed_at else None,
                     "completed_date": str(comp.completed_date) if comp and comp.completed_date else None,
                     "actual_minutes": comp.actual_minutes if comp else 0,
@@ -191,6 +225,7 @@ class CalendarDayDetailView(APIView):
                 }
             )
 
+        incomplete_count = max(len(tasks_payload) - completed_count, 0)
         return Response(
             {
                 "id": plan.id,
@@ -202,6 +237,10 @@ class CalendarDayDetailView(APIView):
                 "month_label": plan.month_label,
                 "is_sunday": plan.is_sunday,
                 "is_month_end": plan.is_month_end,
+                "is_past": is_past,
+                "is_today": target_date == today_date,
+                "incomplete_count": incomplete_count,
+                "is_missed_day": is_past and incomplete_count > 0,
                 "completed_minutes": completed_minutes,
                 "total_minutes": total_minutes,
                 "tasks": tasks_payload,

@@ -159,6 +159,39 @@ def get_dashboard_metrics(user, ref_date=None):
     ).count()
     pending_tasks_to_date = max(tasks_up_to_today - completed_up_to_today, 0)
 
+    # Missed / incomplete tasks on strictly past dates (< ref_date)
+    past_tasks_qs = (
+        StudyTask.objects.filter(daily_plan__date__lt=ref_date)
+        .exclude(id__in=completed_task_ids)
+        .select_related("daily_plan", "subject")
+        .order_by("-daily_plan__date", "order")
+    )
+    yesterday = ref_date - timedelta(days=1)
+    missed_yesterday_count = 0
+    missed_days_map = {}
+    for pt in past_tasks_qs:
+        d_str = str(pt.daily_plan.date)
+        if pt.daily_plan.date == yesterday:
+            missed_yesterday_count += 1
+        if d_str not in missed_days_map:
+            missed_days_map[d_str] = {
+                "date": d_str,
+                "day_number": pt.daily_plan.day_number,
+                "missed_count": 0,
+                "tasks": [],
+            }
+        missed_days_map[d_str]["missed_count"] += 1
+        missed_days_map[d_str]["tasks"].append(
+            {
+                "id": pt.id,
+                "title": pt.title,
+                "subject_name": pt.subject.name,
+                "subject_color": pt.subject.color,
+            }
+        )
+    missed_past_days = list(missed_days_map.values())
+    missed_past_tasks_count = past_tasks_qs.count()
+
     # Subject-wise progress
     subjects = Subject.objects.all().order_by("order")
     subject_progress = []
@@ -295,6 +328,9 @@ def get_dashboard_metrics(user, ref_date=None):
         "current_streak": current_streak,
         "pending_tasks_today": pending_tasks_today,
         "pending_tasks_to_date": pending_tasks_to_date,
+        "missed_yesterday_count": missed_yesterday_count,
+        "missed_past_tasks_count": missed_past_tasks_count,
+        "missed_past_days": missed_past_days,
         "overdue_revisions_count": overdue_revisions_qs.count(),
         "due_today_revisions_count": due_today_revisions_qs.count(),
         "upcoming_revisions_count": upcoming_revisions_qs.count(),

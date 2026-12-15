@@ -54,6 +54,21 @@ class AssessmentsAndAnalyticsTests(APITestCase):
         self.assertEqual(dash.data["completed_tasks"], 5)
         self.assertEqual(dash.data["due_today_revisions_count"], 4)
 
+        # Query dashboard on Dec 17 -> Dec 16 (yesterday) has 3 missed, Dec 15 has 0 missed
+        dash17 = self.client.get(reverse("dashboard"), {"date": "2026-12-17"})
+        self.assertEqual(dash17.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash17.data["missed_yesterday_count"], 3)
+        self.assertEqual(dash17.data["missed_past_tasks_count"], 3)
+        cal_resp = self.client.get(
+            reverse("calendar-month"), {"month": "2026-12", "today": "2026-12-17"}
+        )
+        self.assertEqual(cal_resp.status_code, status.HTTP_200_OK)
+        day15 = next(d for d in cal_resp.data["days"] if d["date"] == "2026-12-15")
+        day16 = next(d for d in cal_resp.data["days"] if d["date"] == "2026-12-16")
+        self.assertEqual(day15["day_status"], "completed")
+        self.assertEqual(day16["day_status"], "missed")
+        self.assertEqual(day16["missed_count"], 3)
+
         # On Dec 20, the Dec 16 (+1) and Dec 18 (+3) revisions from Dec 15 are overdue
         revs = self.client.get(reverse("revisions-list"), {"date": "2026-12-20"})
         self.assertEqual(revs.status_code, status.HTTP_200_OK)

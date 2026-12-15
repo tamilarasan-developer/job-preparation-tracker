@@ -96,6 +96,56 @@ export default function DashboardPage() {
         </Link>
       </div>
 
+      {/* Missed / Incomplete Past Tasks Alert */}
+      {data.missed_past_tasks_count > 0 && (
+        <div className="rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/40 p-4 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start sm:items-center gap-2.5 text-rose-800 dark:text-rose-200">
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+              <div className="text-xs sm:text-sm">
+                <strong>Missed Tasks Alert:</strong>{" "}
+                {data.missed_yesterday_count > 0 ? (
+                  <span>
+                    You missed <strong>{data.missed_yesterday_count}</strong> task
+                    {data.missed_yesterday_count > 1 ? "s" : ""} yesterday
+                    {data.missed_past_tasks_count > data.missed_yesterday_count
+                      ? ` (${data.missed_past_tasks_count} incomplete across ${data.missed_past_days.length} past days).`
+                      : "."}
+                  </span>
+                ) : (
+                  <span>
+                    You have <strong>{data.missed_past_tasks_count}</strong> incomplete task
+                    {data.missed_past_tasks_count > 1 ? "s" : ""} across{" "}
+                    {data.missed_past_days.length} past day
+                    {data.missed_past_days.length > 1 ? "s" : ""}.
+                  </span>
+                )}
+              </div>
+            </div>
+            <Link
+              to={`/calendar?date=${data.missed_past_days[0]?.date || data.active_plan_date}`}
+              className="text-xs font-semibold text-rose-700 dark:text-rose-300 hover:underline shrink-0"
+            >
+              Catch Up Now →
+            </Link>
+          </div>
+          <div className="flex flex-wrap gap-2 pl-7">
+            {data.missed_past_days.slice(0, 6).map((d) => (
+              <Link
+                key={d.date}
+                to={`/calendar?date=${d.date}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 hover:border-rose-400"
+              >
+                <span>Day {d.day_number} ({d.date})</span>
+                <span className="px-1.5 py-0.2 rounded bg-rose-100 dark:bg-rose-900/70 font-bold">
+                  {d.missed_count} missed
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Top KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">

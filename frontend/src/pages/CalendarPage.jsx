@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
+  AlertTriangle,
   BookOpen,
   Calendar as CalendarIcon,
   CheckCircle2,
@@ -29,9 +30,20 @@ function getMondayIndex(dateStr) {
   return (dt.getUTCDay() + 6) % 7; // Mon=0..Sun=6
 }
 
+function getDefaultPrepDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const iso = `${y}-${m}-${d}`;
+  if (iso < "2026-12-15") return "2026-12-15";
+  if (iso > "2027-03-31") return "2027-03-31";
+  return iso;
+}
+
 export default function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialDate = searchParams.get("date") || "2026-12-15";
+  const initialDate = searchParams.get("date") || getDefaultPrepDate();
   const initialMonth = MONTHS.some((m) => m.key === initialDate.slice(0, 7))
     ? initialDate.slice(0, 7)
     : "2026-12";
@@ -151,6 +163,7 @@ export default function CalendarPage() {
             <option value="all">All Statuses</option>
             <option value="completed">Completed</option>
             <option value="pending">Pending</option>
+            <option value="missed">Missed / Incomplete (Past)</option>
           </select>
         </div>
       </div>
@@ -222,7 +235,8 @@ export default function CalendarPage() {
                 {monthDays.map((day) => {
                   const dayNum = Number(day.date.split("-")[2]);
                   const isSelected = day.date === selectedDate;
-                  const allDone = day.total_count > 0 && day.completed_count === day.total_count;
+                  const allDone = day.day_status === "completed";
+                  const isMissed = day.day_status === "missed";
                   return (
                     <button
                       key={day.date}
@@ -233,6 +247,10 @@ export default function CalendarPage() {
                           ? "border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/70 dark:bg-indigo-950/40"
                           : allDone
                           ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20"
+                          : isMissed
+                          ? "border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30"
+                          : day.is_today
+                          ? "border-indigo-400 dark:border-indigo-700 bg-indigo-50/30 dark:bg-indigo-950/20"
                           : "border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
                       }`}
                     >
@@ -240,17 +258,33 @@ export default function CalendarPage() {
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                           {dayNum}
                         </span>
-                        {day.is_sunday && (
-                          <span className="text-[9px] font-bold px-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
-                            REV
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1">
+                          {isMissed && (
+                            <span
+                              title={`${day.missed_count} missed task(s)`}
+                              className="text-[9px] font-bold px-1 rounded bg-rose-600 text-white"
+                            >
+                              !
+                            </span>
+                          )}
+                          {day.is_sunday && (
+                            <span className="text-[9px] font-bold px-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                              REV
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-center justify-between w-full">
                         <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                          D{day.day_number}
+                          {day.is_today ? "Today" : `D${day.day_number}`}
                         </span>
-                        <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                        <span
+                          className={`text-[10px] font-semibold ${
+                            isMissed
+                              ? "text-rose-700 dark:text-rose-300"
+                              : "text-slate-600 dark:text-slate-300"
+                          }`}
+                        >
                           {day.completed_count}/{day.total_count}
                         </span>
                       </div>
@@ -304,6 +338,16 @@ export default function CalendarPage() {
                 </div>
               </div>
 
+              {dayDetail.is_missed_day && (
+                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900 p-3.5 flex items-center gap-2.5 text-xs sm:text-sm text-rose-800 dark:text-rose-200">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>
+                    <strong>Missed / Incomplete Day:</strong> {dayDetail.incomplete_count} task
+                    {dayDetail.incomplete_count > 1 ? "s" : ""} from {dayDetail.date} still incomplete. Check them off below once completed.
+                  </span>
+                </div>
+              )}
+
               {dayDetail.linked_project_tasks && dayDetail.linked_project_tasks.length > 0 && (
                 <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
@@ -329,6 +373,7 @@ export default function CalendarPage() {
                     if (subjectFilter !== "all" && t.subject.slug !== subjectFilter) return false;
                     if (statusFilter === "completed" && !t.is_completed) return false;
                     if (statusFilter === "pending" && t.is_completed) return false;
+                    if (statusFilter === "missed" && !t.is_missed) return false;
                     return true;
                   })
                   .map((task) => (
@@ -337,6 +382,8 @@ export default function CalendarPage() {
                       className={`rounded-xl border p-4 transition-colors ${
                         task.is_completed
                           ? "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/10"
+                          : task.is_missed
+                          ? "border-rose-200 dark:border-rose-900/60 bg-rose-50/30 dark:bg-rose-950/10"
                           : "border-slate-200 dark:border-slate-800"
                       }`}
                     >
@@ -365,6 +412,11 @@ export default function CalendarPage() {
                               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                                 {task.topic.category}
                               </span>
+                              {task.is_missed && (
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                                  Incomplete (Missed)
+                                </span>
+                              )}
                               {task.confidence_level === "struggled" && (
                                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                                   Struggled (High Priority)
